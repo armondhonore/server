@@ -211,11 +211,6 @@ class NavigationManager implements INavigationManager {
 			$this->add($c());
 		}
 
-		// Resolve dynamically added navigation entries via event listeners
-		if ($this->loadedAppInfo === []) {
-			$this->eventDispatcher->dispatchTyped(new LoadAdditionalEntriesEvent());
-		}
-
 		// Resolve classic info.xml based navigation entries
 		if ($this->userSession->isLoggedIn()) {
 			$user = $this->userSession->getUser();
@@ -224,11 +219,12 @@ class NavigationManager implements INavigationManager {
 			$apps = $this->appManager->getEnabledApps();
 		}
 
+		if (count($apps) === count($this->loadedAppInfo)) {
+			// All apps that are loaded for the user have already been resolved
+			return;
+		}
+
 		foreach ($apps as $app) {
-			if ($this->appManager->isAppLoaded($app)) {
-				// the app is not yet booted thus its routes do not yet exist
-				continue;
-			}
 			if (in_array($app, $this->loadedAppInfo)) {
 				// the apps navigations were already resolved
 				continue;
@@ -237,8 +233,16 @@ class NavigationManager implements INavigationManager {
 			// load plugins and collections from info.xml
 			$info = $this->appManager->getAppInfo($app);
 			if (!isset($info['navigations']['navigation'])) {
+				// this app does not have any navigation entries, skip it
+				$this->loadedAppInfo[] = $app;
 				continue;
 			}
+
+			if (!$this->appManager->isAppLoaded($app)) {
+				// the app is not yet booted thus its routes do not yet exist
+				continue;
+			}
+
 			foreach ($info['navigations']['navigation'] as $key => $nav) {
 				$nav['type'] = $nav['type'] ?? 'link';
 				if (!isset($nav['name'])) {
@@ -298,6 +302,9 @@ class NavigationManager implements INavigationManager {
 				));
 			}
 		}
+
+		// Resolve dynamically added navigation entries via event listeners
+		$this->eventDispatcher->dispatchTyped(new LoadAdditionalEntriesEvent());
 	}
 
 	private function isAdmin(): bool {
