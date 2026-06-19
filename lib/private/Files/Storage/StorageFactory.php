@@ -17,9 +17,9 @@ use Psr\Log\LoggerInterface;
 
 class StorageFactory implements IStorageFactory {
 	/**
-	 * @var array[] [$name=>['priority'=>$priority, 'wrapper'=>$callable] $storageWrappers
+	 * @var array<string, array{priority: int, wrapper: (callable(string, IStorage, IMountPoint): IStorage)}> $storageWrappers
 	 */
-	private $storageWrappers = [];
+	private array $storageWrappers = [];
 
 	#[\Override]
 	public function addStorageWrapper(string $wrapperName, callable $callback, int $priority = 50, array $existingMounts = []): bool {
@@ -33,6 +33,7 @@ class StorageFactory implements IStorageFactory {
 		}
 
 		$this->storageWrappers[$wrapperName] = ['wrapper' => $callback, 'priority' => $priority];
+		uasort($this->storageWrappers, static fn (array $a, array $b) => $b['priority'] - $a['priority']);
 		return true;
 	}
 
@@ -59,13 +60,9 @@ class StorageFactory implements IStorageFactory {
 
 	public function wrap(IMountPoint $mountPoint, IStorage $storage): IStorage {
 		$wrappers = array_values($this->storageWrappers);
-		usort($wrappers, function ($a, $b) {
-			return $b['priority'] - $a['priority'];
-		});
-		/** @var callable[] $wrappers */
-		$wrappers = array_map(function ($wrapper) {
-			return $wrapper['wrapper'];
-		}, $wrappers);
+
+		/** @var list<callable(string, IStorage, IMountPoint): IStorage> $wrappers */
+		$wrappers = array_map(static fn (array $wrapper): callable => $wrapper['wrapper'], $wrappers);
 		foreach ($wrappers as $wrapper) {
 			$storage = $wrapper($mountPoint->getMountPoint(), $storage, $mountPoint);
 			if (!($storage instanceof IStorage)) {
